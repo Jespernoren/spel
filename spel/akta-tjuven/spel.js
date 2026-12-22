@@ -17,9 +17,9 @@ import { skapaFigur } from '../../delat/figurer.js';
 // ================= JUSTERBARA VÄRDEN =================
 const SPEL_ID = 'akta-tjuven';
 const CHARLIE_FART = 6.6;     // meter per sekund
-const TJUV_JAGAR = 6.8;       // tjuvens fart när han jagar (lite snabbare än Charlie)
-const TJUV_SNABBARE = 0.05;   // så mycket snabbare blir tjuvarna för varje ställe Charlie klarat
-const TJUV_LETAR = 4.4;       // tjuvens fart när han letar
+const TJUV_JAGAR = 5.9;       // tjuvens fart när han jagar (Charlie är lite snabbare)
+const TJUV_SNABBARE = 0.03;   // så mycket snabbare blir tjuvarna för varje ställe Charlie klarat
+const TJUV_LETAR = 3.5;       // tjuvens fart när han letar
 const TJUV_SER = 13;          // så långt ser tjuven (meter)
 const TJUV_ORKAR = 5;         // sekunder han orkar jaga innan han måste vila
 const HJALPARE_SER = 10;       // de extra tjuvarna ser lite sämre ...
@@ -29,13 +29,14 @@ const TJUV_TAR = 1.0;         // så nära måste han komma för att ta Charlie
 const TJUV_LURAR = 10;        // så nära (meter) smyger tjuven när Charlie äter
 const TJUV_I_KON = 3;         // sekunder han står kvar i kön när Charlie hoppat av
 const NASTET_VAKTAS = 11;     // går man närmare tjuvnästet än så kommer vakten ut
-const LATTARE_PER_GANG = 0.12; // tjuvarna blir så här mycket långsammare varje gång man blivit tagen
-const LATTARE_MAX = 0.36;
-const FLER_TJUVAR_EFTER = [2, 5]; // när så här många ställen är klara kommer en tjuv till
+const LATTARE_PER_GANG = 0.15; // tjuvarna blir så här mycket långsammare varje gång man blivit tagen
+const LATTARE_MAX = 0.45;
+const FLER_TJUVAR_EFTER = [3, 6]; // när så här många ställen är klara kommer en tjuv till
 const RUTSCH_FART = 6.3;      // Charlies fart i rutschbanan om man inte trycker
 const RUTSCH_TRYCK = 5;       // så mycket fortare kan hon åka om man trycker snabbt
 const RUTSCH_TJUV = 8.5;      // tjuvens fart i rutschbanan
 const RUTSCH_FORSPRANG = 14;  // så långt efter (meter) börjar tjuven
+const TUR_TID = 14;           // sekunder i karusellen och pariserhjulet
 const BETT_TID = 1;          // sekunder per tugga
 const ANTAL_BESOKARE = 70;    // gubbar som går runt i parken
 
@@ -142,10 +143,11 @@ const delar = {};
 const mBas = new THREE.Matrix4(), mDel = new THREE.Matrix4(), mNoll = new THREE.Matrix4().makeScale(0, 0, 0), eul = new THREE.Euler(), kva = new THREE.Quaternion(), ett = V(1, 1, 1), plats = V();
 const bR = {};
 function ritaBesokare(b, gang, glad, t) {
-  const i = b.i, sitter = b.sate >= 0 || !!b.rutsch, ater = b.gorTid > 0 && (b.gor === 'korv' || b.gor === 'glass'); if (sitter) glad = b.rutsch || b.bana.fart > 9;
+  const i = b.i, sitter = b.sate >= 0 || !!b.rutsch || !!b.stol, ater = b.gorTid > 0 && (b.gor === 'korv' || b.gor === 'glass'); if (sitter) glad = b.stol ? false : b.rutsch || b.bana.fart > 9;
   const sv = Math.sin(b.fas) * 0.65 * gang, hopp = glad ? Math.abs(Math.sin(t * 5 + i)) * 0.16 : Math.abs(Math.sin(b.fas)) * 0.03 * gang;
   mBas.compose(plats.set(b.p.x, b.p.y + hopp, b.p.z), kva.setFromEuler(eul.set(0, b.v, 0)), V(b.skala, b.skala, b.skala));
   if (b.rutsch) { b.rutsch.spar.ram(b.rutschS, bR); mBas.compose(plats.set(0, -0.72, 0), kva.identity(), V(b.skala, b.skala, b.skala)).premultiply(mDel.makeBasis(bR.sida, bR.upp, bR.fram).setPosition(bR.p)); }
+  else if (b.stol) { b.stol.updateWorldMatrix(true, false); const hj = b.st.id === 'hjul'; mBas.compose(plats.set(0, hj ? -1.75 : -0.42, 0), kva.identity(), V(hj ? 1.2 : 0.85, hj ? 1.2 : 0.85, hj ? 1.2 : 0.85)).premultiply(b.stol.matrixWorld); }
   else if (sitter) { const v = b.bana.vagnar[1 + (b.sate >> 1)]; v.updateMatrix(); mBas.compose(plats.set(b.sate % 2 ? 0.3 : -0.3, -0.1, -0.25), kva.identity(), V(0.85, 0.85, 0.85)).premultiply(v.matrix); }
   delar.mat.setMatrixAt(i, ater ? mBas : mNoll);
   for (const n of ['kropp', 'huvud', 'har', 'ogon']) delar[n].setMatrixAt(i, mBas);
@@ -156,16 +158,12 @@ function ritaBesokare(b, gang, glad, t) {
 }
 
 // ================= PARKEN =================
-// Runda hinder man inte kan gå igenom: [x, z, radie]
-const hinder = [];
-// Här får man gå: [minX, maxX, minZ, maxZ]
-const OMRADEN = [
-  [-46, 46, -35.5, 30],     // nöjesparken
-  [-126, -64, -29.5, 30],   // berg- och dalbanelandet
-  [64, 126, -26, 30],       // vattenlandet
-  [-68, -42, -4, 20], [42, 68, -12, 14], // gångarna däremellan, under den stora banan
-  [-3.6, 3.6, 28, 48], [-20, 20, 44, 58.5],   // röda mattan och parkeringen
-];
+// Hinder man inte kan gå igenom. Runda: [x, z, radie]. Fyrkantiga: [minX, maxX, minZ, maxZ]
+const hinder = [], lador = [];
+// Man får gå överallt inom häcken: [minX, maxX, minZ, maxZ]
+const VARLD = [-131, 131, -106, 92];
+// Områdena där besökarna och tjuvarna går omkring: nöjesparken, berg- och dalbanelandet och vattenlandet
+const OMRADEN = [[-46, 46, -35.5, 30], [-126, -64, -29.5, 30], [64, 126, -26, 30]];
 // Trappor i vattenlandet: man går uppåt på skärmen
 const TRAPPOR = [{ x: 78, fot: -3, topp: -19, h: 10 }, { x: 112, fot: 1, topp: -19, h: 13 }];
 const trappHojd = (t, z) => t.h * begransa((t.fot - z) / (t.fot - t.topp), 0, 1);
@@ -177,12 +175,12 @@ function pariserhjul() {
   for (let i = 0; i < 10; i++) {
     const v = i / 10 * Math.PI * 2, e = mesh(new THREE.BoxGeometry(0.16, 22, 0.16), vit); e.rotation.z = v; if (i < 5) hjul.add(e);
     const k = new THREE.Group(); k.position.set(Math.cos(v) * 11, Math.sin(v) * 11, 0);
-    k.add(mesh(new THREE.CylinderGeometry(0.95, 0.7, 1.1, 12), mat(farger[i % 5]), 0, -1.4, 0), mesh(new THREE.ConeGeometry(1.15, 0.7, 12), mat(farger[(i + 2) % 5]), 0, 0.1, 0));
+    k.add(mesh(new THREE.CylinderGeometry(0.95, 0.7, 1.1, 12), mat(farger[i % 5]), 0, -1.4, 0), mesh(new THREE.ConeGeometry(1.15, 0.7, 12), mat(farger[(i + 2) % 5]), 0, 1.35, 0)); for (const x of [-0.8, 0.8]) k.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 2, 6), vit, x, 0.05, 0));
     hjul.add(k); korgar.push(k);
   }
-  hjul.position.y = 14; g.add(hjul);
+  hjul.position.y = 14; g.add(hjul); g.userData = { platser: korgar, fart: 1 };
   for (const z of [-1.6, 1.6]) for (const x of [-1, 1]) { const b = mesh(new THREE.CylinderGeometry(0.25, 0.32, 15, 8), mat('#e8364f'), x * 2.7, 7, z); b.rotation.z = x * 0.36; g.add(b); }
-  snurror.push((dt) => { hjul.rotation.z += dt * 0.12; for (const k of korgar) k.rotation.z = -hjul.rotation.z; });
+  snurror.push((dt) => { hjul.rotation.z += dt * 0.12 * g.userData.fart; for (const k of korgar) k.rotation.z = -hjul.rotation.z; });
   return g;
 }
 const taltText = {};
@@ -193,7 +191,7 @@ function talt(farg, r = 4, h = 3) {
   return g;
 }
 function karusell() {
-  const g = new THREE.Group(), snurr = new THREE.Group(), farger = ['#e8364f', '#2f7fe0', '#ff7ab5', '#35b779'];
+  const g = new THREE.Group(), snurr = new THREE.Group(), platser = [], farger = ['#e8364f', '#2f7fe0', '#ff7ab5', '#35b779'];
   g.add(mesh(new THREE.CylinderGeometry(5.4, 5.6, 0.5, 28), mat('#fff6e3'), 0, 0.25, 0)); g.add(snurr);
   snurr.add(mesh(new THREE.CylinderGeometry(1.1, 1.1, 5, 16), mat('#ffc928'), 0, 2.8, 0));
   const tak = talt('#e8364f', 5.2, 0.5); tak.position.y = 5; snurr.add(tak);
@@ -203,9 +201,9 @@ function karusell() {
     const hast = new THREE.Group(); const kropp = mesh(new THREE.SphereGeometry(0.5, 12, 8), m); kropp.scale.set(0.7, 0.75, 1.4);
     const hals = mesh(new THREE.CylinderGeometry(0.17, 0.26, 0.8, 8), m, 0, 0.5, 0.55); hals.rotation.x = 0.4; const nos = mesh(new THREE.SphereGeometry(0.24, 10, 8), m, 0, 0.9, 0.85); nos.scale.z = 1.6;
     hast.add(kropp, hals, nos); for (const x of [-0.2, 0.2]) for (const z of [-0.4, 0.4]) hast.add(mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.7, 6), m, x, -0.55, z));
-    h.add(hast); snurr.add(h); snurror.push((dt, t) => { hast.position.y = 2 + Math.sin(t * 2 + i * 1.6) * 0.4; });
+    h.add(hast); platser.push(hast); snurr.add(h); snurror.push((dt, t) => { hast.position.y = 2 + Math.sin(t * 2 + i * 1.6) * 0.4; });
   }
-  snurror.push((dt) => { snurr.rotation.y += dt * 0.5; });
+  g.userData = { platser, fart: 1 }; snurror.push((dt) => { snurr.rotation.y += dt * 0.5 * g.userData.fart; });
   return g;
 }
 
@@ -228,10 +226,13 @@ const GRONT = mat('#7cc65a', { roughness: 1 }), STIG = mat('#f3dcae', { roughnes
   for (const x of [-5.2, 5.2]) { g.add(ror3(0.9, 6.4, '#e8364f', x, 3.2, 0), ror3(1.05, 0.4, '#fff6e3', x, 6.4, 0), mesh(new THREE.ConeGeometry(1.15, 1.9, 16), mat('#2f7fe0'), x, 7.55, 0), mesh(new THREE.SphereGeometry(0.28, 10, 8), stjarnMat, x, 8.6, 0)); hinder.push([x, GRIND_Z, 1.1]); }
   const s = skylt(['Världens bästa', 'nöjespark'], 9.6, 3); s.position.set(0, 6.4, 0.2); g.add(s);
   for (let i = 0; i < 13; i++) { const l = mesh(new THREE.SphereGeometry(0.15, 8, 6), new THREE.MeshBasicMaterial({ color: i % 2 ? '#ff7ab5' : '#ffffff' }), -4.8 + i * 0.8, 8.05, 0.25); g.add(l); snurror.push((dt, t) => l.scale.setScalar(Math.sin(t * 4 + i * Math.PI) > 0 ? 1.35 : 0.8)); }
-  const stolpe = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4, 1.5, 0.12), mat('#fff6e3'), 150), o = new THREE.Object3D(); let n = 0;
-  for (let x = 6.6; x < 49; x += 0.62) for (const t of [-1, 1]) { o.position.set(x * t, 0.75, GRIND_Z); o.updateMatrix(); stolpe.setMatrixAt(n++, o.matrix); }
+  const stolpe = new THREE.InstancedMesh(new THREE.BoxGeometry(0.4, 1.5, 0.12), mat('#fff6e3'), 420), o = new THREE.Object3D(); let n = 0;
+  for (let x = 6.6; x < 131; x += 0.62) for (const t of [-1, 1]) { o.position.set(x * t, 0.75, GRIND_Z); o.updateMatrix(); stolpe.setMatrixAt(n++, o.matrix); }
   stolpe.count = n; stolpe.castShadow = true; stolpe.frustumCulled = false; park.add(stolpe);
-  for (const t of [-1, 1]) park.add(lada(43, 0.14, 0.18, '#e8364f', t * 27.5, 1.1, GRIND_Z + 0.02));
+  for (const t of [-1, 1]) park.add(lada(125, 0.14, 0.18, '#e8364f', t * 68.6, 1.1, GRIND_Z + 0.02));
+  lador.push([-131, -5.2, GRIND_Z - 0.15, GRIND_Z + 0.15], [5.2, 131, GRIND_Z - 0.15, GRIND_Z + 0.15]);
+  // Häcken runt alltihop
+  const [x1, x2, z1, z2] = VARLD, hack = mat('#3f9a4d', { roughness: 1 }); for (const z of [z1 - 1.2, z2 + 1.2]) park.add(lada(x2 - x1 + 4.8, 1.9, 1.8, hack, 0, 0.95, z)); for (const x of [x1 - 1.2, x2 + 1.2]) park.add(lada(1.8, 1.9, z2 - z1 + 4.8, hack, x, 0.95, (z1 + z2) / 2));
 }
 
 // Röda mattan, dekorationer och parkeringen
@@ -263,6 +264,7 @@ function bil(farg) {
     for (const z of [35.5, 40, 44.5]) { park.add(ror3(0.45, 0.7, '#e8364f', t * 5.7, 0.35, z, 0.32), mesh(new THREE.IcosahedronGeometry(0.75, 1), mat('#3f9a4d', { flatShading: true }), t * 5.7, 1.3, z), mesh(new THREE.IcosahedronGeometry(0.48, 1), mat('#4fae5b', { flatShading: true }), t * 5.7, 2.2, z)); }
     for (let i = 0; i < 3; i++) { const x = t * (14 + i * 4.5), f = new THREE.Mesh(new THREE.PlaneGeometry(2, 1.2, 8, 1), mat(bf[i + (t > 0 ? 3 : 0)], { side: THREE.DoubleSide })); f.geometry.translate(1, 0, 0); f.position.set(x, 6.6, 34); park.add(ror3(0.09, 7.4, '#fff6e3', x, 3.7, 34), mesh(new THREE.SphereGeometry(0.18, 8, 6), guld, x, 7.5, 34), f); const p = f.geometry.attributes.position, x0 = p.array.slice(); snurror.push((dt, t2) => { for (let k = 0; k < p.count; k++) p.setZ(k, Math.sin(t2 * 5 - x0[k * 3] * 2.4 + i) * 0.22 * x0[k * 3]); p.needsUpdate = true; }); }
   }
+  for (const t of [-1, 1]) { lador.push([Math.min(t * 3.8, t * 6.3), Math.max(t * 3.8, t * 6.3), 34.9, 47.1]); hinder.push([t * 9.4, 36, 2]); for (const x of [7.1, 11.7]) hinder.push([t * x, 33.4, 0.4]); }
   const pf = skylt(['P'], 1.5, 1.5, '#2f7fe0', '#ffffff', 0.95); pf.position.set(-19.5, 3.2, 47.4); park.add(pf, ror3(0.08, 2.6, '#8c8c9c', -19.5, 1.3, 47.4));
   [[-18, '#2f7fe0'], [-14, '#ffc928'], [-6, '#35b779'], [14, '#8a5cd6'], [18, '#e8364f']].forEach(([x, f]) => { const b = bil(f); b.position.set(x, 0, 51); b.rotation.y = Math.PI; park.add(b); b.add(lada(1.6, 0.7, 1.9, f, 0, 1.4, -0.4), lada(1.64, 0.5, 1.5, '#9fdcf2', 0, 1.42, -0.4)); hinder.push([x, 50, 1.5], [x, 52, 1.5]); });
 }
@@ -354,15 +356,16 @@ const SCEN = V(0, 0, -9), scenG = new THREE.Group(), ridaer = [], lampor = [];
   g.add(ror3(0.035, 1.2, '#33204a', 0, 1.9, 0.95), mesh(new THREE.SphereGeometry(0.1, 10, 8), mat('#33204a'), 0, 2.55, 0.95), ror3(0.3, 0.06, '#33204a', 0, 1.36, 0.95));
 }
 
-// Pariserhjul, karusell och tält som man springer runt
+// Pariserhjul, karusell och tält
+const TURER = {}; // platserna man kan sitta på i karusellen och pariserhjulet
 {
   const ut = (o, x, z, r) => { o.position.set(x, 0, z); park.add(o); if (r) hinder.push([x, z, r]); return o; };
-  const h = ut(pariserhjul(), -39, -29); h.scale.setScalar(0.72); h.rotation.y = 0.35; hinder.push([-39, -29, 4.6]);
-  ut(karusell(), 17, 16, 6);
+  const h = ut(pariserhjul(), -39, -29); h.scale.setScalar(0.72); h.rotation.y = 0.35; hinder.push([-39, -29, 4.6]); TURER.hjul = h.userData;
+  TURER.karusell = ut(karusell(), 17, 16, 6).userData;
   ut(talt('#8a5cd6', 3.2), 41, 19, 3.4); ut(talt('#35b779', 3.2), -41, 22, 3.4); ut(talt('#ff7ab5', 3), 9, -27, 3.2); ut(talt('#2f7fe0', 2.8), -13, 14, 3);
   // Träd, utanför stigar och ställen
   ut(talt('#ffc928', 3), -120, 22, 3.2); ut(talt('#e8364f', 3), -90, 12, 3.2); ut(talt('#2f7fe0', 3), -90, -12, 3.2);
-  const tr = [], fria = [[0, 40, 9], [0, 28, 6], [32, 8, 6], [-26, 23, 6], [-35, 4, 7], [-22, -34, 9], [0, 2, 13], [34, -21, 7], [-42, 8, 5], [-46, 8, 4], [44, 0, 6], [-105, -27, 9], [-74, -27, 9], [-66, 8, 6], [-72, 8, 5], [-105, -4, 5]];
+  const tr = [], fria = [[0, 40, 9], [0, 28, 6], [32, 8, 6], [-26, 23, 6], [-35, 4, 7], [-22, -34, 9], [0, 2, 13], [34, -21, 7], [-42, 8, 5], [-46, 8, 4], [44, 0, 6], [-105, -27, 9], [-74, -27, 9], [-66, 8, 6], [-72, 8, 5], [-105, -4, 5], [8.4, 16, 4], [-33, -21, 4], [-29, -21, 3]];
   const satt = (antal, forsok, x1, x2, z1, z2, inne) => { for (let i = 0, n = 0; i < forsok && n < antal; i++) {
     const x = slumpa(x1, x2), z = slumpa(z1, z2); if (!inne && Math.abs(x) < 134 && z > -108 && z < 96) continue;
     if ([...hinder, ...fria].some((q) => Math.hypot(q[0] - x, q[1] - z) < q[2] + 2.6) || tr.some((q) => Math.hypot(q[0] - x, q[1] - z) < 5)) continue;
@@ -436,6 +439,7 @@ function byggBana({ namn, farg, vagnar, punkter, typ, stX, stZ }) { // stX, stZ:
   const tak = mesh(new THREE.BoxGeometry(21, 0.25, 7), new THREE.MeshStandardMaterial({ map: randTextur(farg, '#fff6e3', 20), roughness: 0.9 }), 0, 5.7, -1.7); tak.rotation.x = 0.12; g.add(tak);
   const s = skylt([namn], 11, 1.5, '#ffc928'); s.position.set(0, 6.1, 2.1); g.add(s);
   for (const z of [3.2, 5]) g.add(lada(8.6, 0.1, 0.1, farg, -4.7, 0.95, z)); for (let i = 0; i < 5; i++) for (const z of [3.2, 5]) g.add(ror3(0.07, 1, '#fff6e3', -9 + i * 2.15, 0.5, z));
+  lador.push([stX - 10.2, stX + 10.2, stZ - 1.5, stZ + 4.5], [stX + 3.9, stX + 8.1, stZ + 4, stZ + 6.4], [stX - 9.2, stX - 0.2, stZ + 4, stZ + 7.8]);
   // Tåget: Charlies rosa vagn sist och två vagnar med besökare framför. Det åker runt av sig självt hela tiden.
   const v = [skapaVagn('#ff5fa5', '#ffd23f'), ...vagnar.map((f) => skapaVagn(f, '#ffd23f'))]; scen.add(...v);
   return { spar, vagnar: v, s: spar.station, fart: 0, vantar: 4, ko: [], koPlats: (i) => V(stX - 2.6 - i * 1.25, 0, stZ + 6.7), av: V(stX + 10.5, 0, stZ + 10), ring: V(stX + 6, 0, stZ + 11) };
@@ -469,6 +473,7 @@ const RUTSCHOR = [
   { spar: gorSpar(spegla(VANSTER).map(([x, y, z]) => [x, y > 9.9 ? 13 : y > 9.4 ? 12.6 : y * 1.28, z]), 'oppen'), farg: '#ffc928', namn: 'Gula rutschen' },
 ];
 RUTSCHOR.forEach((ru, i) => {
+  const rr = {}; for (let s = 0; s < ru.spar.langd; s += 1.5) { ru.spar.ram(s, rr); if (rr.p.y < 2.2) hinder.push([rr.p.x, rr.p.z, 1.1]); } // där rutschbanan är låg går man runt
   const t = ru.trappa = TRAPPOR[i], steg = t.h * 3, l = t.fot - t.topp, vit = mat('#fff6e3'), o = new THREE.Object3D(); ranna(ru.spar, ru.farg);
   const im = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.3, l / steg + 0.06), mat(ru.farg), steg); for (let k = 0; k < steg; k++) { o.position.set(t.x, t.h * (k + 1) / steg - 0.17, t.fot - l * (k + 0.5) / steg); o.updateMatrix(); im.setMatrixAt(k, o.matrix); } im.castShadow = im.receiveShadow = true; im.frustumCulled = false; park.add(im);
   const v = Math.atan2(t.h, l), L = Math.hypot(t.h, l); for (const x of [-1.7, 1.7]) { for (const y of [0.95, -0.35]) { const b = lada(0.14, y > 0 ? 0.14 : 0.5, L, y > 0 ? '#2f7fe0' : vit, t.x + x, t.h / 2 + y, (t.fot + t.topp) / 2); b.rotation.x = v; park.add(b); } for (let k = 0; k <= 6; k++) park.add(ror3(0.06, 1, '#2f7fe0', t.x + x, t.h * k / 6 + 0.45, t.fot - l * k / 6)); }
@@ -479,7 +484,7 @@ RUTSCHOR.forEach((ru, i) => {
 {
   // Poolen där man plumsar ner
   park.add(lada(22, 0.5, 14, '#fff6e3', POOL.x, 0.2, POOL.z)); const y = mesh(new THREE.BoxGeometry(20.6, 0.1, 12.6), vattenM, POOL.x, 0.46, POOL.z); y.castShadow = false; park.add(y); snurror.push((dt, t) => { y.position.y = 0.46 + Math.sin(t * 1.6) * 0.03; });
-  for (const x of [-7, 0, 7]) hinder.push([POOL.x + x, POOL.z + 1.5, 5.6]);
+  lador.push([POOL.x - 11, POOL.x + 11, POOL.z - 7, POOL.z + 7]);
   for (let i = 0; i < 5; i++) { const b = mesh(new THREE.TorusGeometry(0.6, 0.22, 10, 22), mat(['#e8364f', '#ffc928', '#35b779', '#8a5cd6', '#ff8f3f'][i], { roughness: 0.35 }), POOL.x - 8.5 + i * 4.2, 0.62, POOL.z + (i % 2 ? 3.6 : -3.6 * (i === 2 ? -1 : 1))); b.rotation.x = Math.PI / 2; park.add(b); snurror.push((dt, t) => { b.position.y = 0.62 + Math.sin(t * 1.9 + i) * 0.06; }); }
   // Barnpool med fontän
   park.add(ror3(5.6, 0.5, '#fff6e3', 95, 0.2, 15), ror3(5, 0.06, vattenM, 95, 0.46, 15), ror3(0.5, 1.8, '#ff7ab5', 95, 1, 15), mesh(new THREE.SphereGeometry(1.5, 20, 8, 0, 6.3, 0, 1.3), mat('#ff7ab5'), 95, 1.6, 15)); hinder.push([95, 15, 5.7]);
@@ -507,6 +512,8 @@ const STALLEN = [
   { id: 'bana3', p: BANOR[2].ring, r: 4, knapp: 'Åka', bana: BANOR[2], ikon: BANIKON('#35b779') },
   { id: 'rutsch1', p: toppen(TRAPPOR[0]), r: 1.7, knapp: 'Åka', rutsch: RUTSCHOR[0], ikon: RUTSCHIKON('#ff7ab5') },
   { id: 'rutsch2', p: toppen(TRAPPOR[1]), r: 1.7, knapp: 'Åka', rutsch: RUTSCHOR[1], ikon: RUTSCHIKON('#ffc928') },
+  { id: 'karusell', p: V(8.4, 0, 16), r: 3, knapp: 'Åka', tur: TURER.karusell, av: V(8.4, 0, 21), tjuvP: V(9.5, 0, 9.5), ikon: S('<path d="M20 14v22M7 36h26"/><path d="M4 15L20 4l16 11z" fill="#e8364f"/><path d="M10 16v9M30 16v9"/><circle cx="10" cy="27" r="4" fill="#ff7ab5"/><circle cx="30" cy="27" r="4" fill="#2f7fe0"/>') },
+  { id: 'hjul', p: V(-33, 0, -21), r: 3, knapp: 'Åka', tur: TURER.hjul, av: V(-28, 0, -20), tjuvP: V(-39.5, 0, -20), ikon: S('<path d="M20 18L11 37M20 18l9 19"/><circle cx="20" cy="18" r="13"/><path d="M20 5v26M7 18h26"/><circle cx="20" cy="5" r="4" fill="#e8364f"/><circle cx="33" cy="18" r="4" fill="#ffc928"/><circle cx="20" cy="31" r="4" fill="#2f7fe0"/><circle cx="7" cy="18" r="4" fill="#35b779"/>') },
   { id: 'korv', p: V(32, 0, 8.4), r: 3, knapp: 'Äta korv', tid: BETT_TID * 5 + 0.9, ikon: S('<rect x="6" y="15" width="28" height="14" rx="7" fill="#e8b566"/><rect x="3" y="12" width="34" height="9" rx="4.5" fill="#c4502b"/><path d="M9 17q3-4 6 0t6 0 6 0 5-1" stroke="#ffc928"/>') },
   { id: 'glass', p: V(-26, 0, 22.4), r: 3, knapp: 'Äta glass', tid: BETT_TID * 5 + 0.9, ikon: S('<path d="M12 20l8 17 8-17z" fill="#e8b566"/><circle cx="20" cy="13" r="9.5" fill="#ff9cc6"/>') },
   { id: 'fisk', p: V(-35, 0, 3.4), r: 4.2, knapp: 'Titta på fiskar', tid: 3, ikon: S('<path d="M30 20C24 8 10 10 5 20c5 10 19 12 25 0z" fill="#ff8f3f"/><path d="M29 20l8-7v14z" fill="#ff8f3f"/><circle cx="12" cy="18" r="1.6" fill="#33204a"/>') },
@@ -550,7 +557,7 @@ const ljud = {
 // Liten tivolivals i parken. Går fortare när tjuven jagar.
 const VALS = [[523, 659, 784], [784, 659, 523], [587, 698, 880], [880, 698, 587], [494, 587, 784], [784, 587, 494], [523, 784, 1047], [784, 659, 523]], BAS = [131, 131, 147, 147, 98, 98, 131, 131];
 function musik(jagad) {
-  if (!ac || !ljudPa || !['spelar', 'gor', 'aker', 'rutsch', 'bil'].includes(lage)) { musikNasta = 0; return; }
+  if (!ac || !ljudPa || !['spelar', 'gor', 'aker', 'tur', 'rutsch', 'bil'].includes(lage)) { musikNasta = 0; return; }
   if (musikNasta < ac.currentTime) musikNasta = ac.currentTime + 0.05;
   while (musikNasta < ac.currentTime + 0.2) { const takt = Math.floor(musikI / 3) % 8, slag = musikI % 3, nar = musikNasta - ac.currentTime; if (!slag) ton(BAS[takt], nar, 0.2, 'triangle', 0.12); ton(VALS[takt][slag], nar, 0.15, 'triangle', 0.05); musikNasta += jagad ? 0.14 : 0.21; musikI++; }
 }
@@ -585,23 +592,27 @@ let lage = 'meny', lageTid = 0, tid = 0, forluster = 0, klara = new Set(), nu = 
 const cp = V(0, 0, 40); let cv = 0, cFart = 0;
 const tjuvar = [skapaTjuv(1.16, V(30, 0, -20)), skapaTjuv(1.05, V(38, 0, -20)), skapaTjuv(1.12, V(30.5, 0, -18)), skapaTjuv(1.28, V(34, 0, -21))]; // letaren, två hjälpare och vakten vid nästet
 const VAKT = tjuvar.length - 1;
-let aktiv = BANOR[0], rut = null, auto = null, slappt = false, smultit = 0;
+let aktiv = BANOR[0], rut = null, auto = null, slappt = false, smultit = 0, tur = null, minStol = null, urBilen = 0; // urBilen: Charlie springer själv från bilen till röda mattan. tur: karusellen eller pariserhjulet Charlie åker
 const visaRuta = (id) => { for (const r of ['meny', 'slut']) $(r).classList.toggle('dold', r !== id); };
 function byt(nytt) { lage = nytt; lageTid = 0; $('mal').classList.toggle('dold', !['spelar', 'gor', 'klar'].includes(nytt)); }
 function ropa(text, sek = 1.8, tala = true) { $('ropa').textContent = text; $('ropa').classList.remove('dold'); ropTid = sek; if (tala) sag(text); }
 function tona(gor) { $('tona').classList.add('pa'); efterTona = { tid: 0.3, gor }; }
 let efterTona = null; // körs när skärmen hunnit bli mörk
 function ritaMal() { $('mal').innerHTML = [...STALLEN, SCENSTALLE].map((s) => `<div class="malikon${klara.has(s.id) ? ' klar' : ''}"${s === SCENSTALLE && klara.size < STALLEN.length ? ' style="opacity:.45"' : ''}>${s.ikon}</div>`).join(''); }
-const slumpPlats = () => { for (;;) { const v = Math.random(), [x1, x2, z1, z2] = OMRADEN[v < 0.5 ? 0 : v < 0.76 ? 1 : 2], p = V(x1 + 2 + Math.random() * (x2 - x1 - 4), 0, z1 + 2 + Math.random() * (z2 - z1 - 4)); if (hinder.every((h) => Math.hypot(h[0] - p.x, h[1] - p.z) > h[2] + 0.8) && TRAPPOR.every((t) => Math.abs(p.x - t.x) > 3 || p.z > t.fot + 2)) return p; } };
+const slumpPlats = () => { for (;;) { const v = Math.random(), [x1, x2, z1, z2] = OMRADEN[v < 0.5 ? 0 : v < 0.76 ? 1 : 2], p = V(x1 + 2 + Math.random() * (x2 - x1 - 4), 0, z1 + 2 + Math.random() * (z2 - z1 - 4)); if (fri(p.x, p.z)) return p; } };
 
 function valjMal(b) { // vad ska besökaren göra nu? Samma saker som Charlie kan göra, eller bara gå omkring
   b.gor = null; b.trott = 0; const v = Math.random(), nara = Math.abs(b.p.x) < 55 ? 0 : b.p.x < 0 ? 1 : 2, bana = nara === 0 ? BANOR[0] : BANOR[1 + Math.floor(Math.random() * 2)];
   if (v < (nara === 1 ? 0.6 : 0.2) && nara < 2 && bana.ko.length < 6) { b.gor = 'bana'; b.bana = bana; bana.ko.push(b); return; }
+  if (nara === 0 && v > 0.74 && v < 0.9) { b.gor = 'tur'; b.st = STALLE[v < 0.82 ? 'karusell' : 'hjul']; b.mal = b.st.p; return; }
   if (nara === 2 && v < 0.55) { const s = STALLE[Math.random() < 0.5 ? 'rutsch1' : 'rutsch2']; b.gor = 'rutsch'; b.mal = s.p; return; }
   const st = nara ? null : v < 0.4 ? STALLE.korv : v < 0.56 ? STALLE.glass : v < 0.74 ? STALLE.fisk : null; if (!st) { b.mal = slumpPlats(); return; }
   b.gor = st.id; const bred = st.id === 'fisk' ? 4.6 : 2.6; b.mal = st.p.clone().add(V((Math.random() * 2 - 1) * bred, 0, (st.id === 'fisk' ? -1.6 : -0.8) + Math.random() * 1.6));
   if (st.id !== 'fisk') { delar.mat.setColorAt(b.i, new THREE.Color(st.id === 'korv' ? '#c4502b' : '#ff9cc6')); delar.mat.instanceColor.needsUpdate = true; }
 }
+// En ledig häst, eller korgen längst ner i pariserhjulet
+const stolP = V();
+function ledigStol(st) { const upptagen = (s) => s === minStol || besokare.some((b) => b.stol === s), hojd = (s) => s.getWorldPosition(stolP).y; if (st.id === 'karusell') return st.tur.platser.find((s) => !upptagen(s)); const s = [...st.tur.platser].sort((a, b) => hojd(a) - hojd(b))[0]; return upptagen(s) ? null : s; }
 function bytPassagerare(ba) { // de som åkt hoppar av, de som står först i kön hoppar på
   for (const b of besokare) if (b.sate >= 0 && b.bana === ba) { b.sate = -1; b.p.copy(ba.av).add(V(Math.random() * 4 - 4.5, 0, 0)); b.v = 0; b.gor = null; b.mal = slumpPlats(); }
   for (let i = 0; i < 4 && ba.ko.length; i++) if (ba.ko[0].p.distanceTo(ba.koPlats(0)) < 9) ba.ko.shift().sate = i; else break;
@@ -615,9 +626,9 @@ function stegTag(ba, dt) {
 }
 
 function nollstall() {
-  klara = new Set(); cp.set(5.8, 0, 50); cp.trappa = null; cv = Math.PI; rut = null; auto = null; efterTona = null; $('tona').classList.remove('pa'); stallBil(0); malPunkt = null; haller = false; nu = null; natt = 0; kopparIgen = 0; sagKoText = false; tystaSang(); konf.visible = false; taBortSak();
+  klara = new Set(); cp.set(5.8, 0, 50); cp.trappa = null; cv = Math.PI; rut = null; auto = null; tur = minStol = null; cp.vag = null; gang.vag = null; for (const k in TURER) TURER[k].fart = 1; efterTona = null; $('tona').classList.remove('pa'); stallBil(0); malPunkt = null; haller = false; nu = null; natt = 0; kopparIgen = 0; sagKoText = false; tystaSang(); konf.visible = false; taBortSak();
   tjuvar.forEach((t, i) => { t.p.copy(t.hem); t.p.trappa = null; t.g.rotation.set(0, 0, 0); t.lage = i ? 'hemma' : 'letar'; t.tid = i ? 0 : 0; t.v = 0; t.mal.set(0, 0, 0); });
-  besokare.forEach((b, i) => { b.p.copy(slumpPlats()); b.p.trappa = null; b.rutsch = null; b.bana = null; b.mal = slumpPlats(); b.plats = null; b.gor = null; b.gorTid = 0; b.sate = -1; b.vila = 0; });
+  besokare.forEach((b, i) => { b.p.copy(slumpPlats()); b.p.trappa = null; b.rutsch = null; b.stol = null; b.vag = null; b.bana = null; b.mal = slumpPlats(); b.plats = null; b.gor = null; b.gorTid = 0; b.sate = -1; b.vila = 0; });
   BANOR.forEach((ba, n) => { ba.ko.length = 0; Object.assign(ba, { s: ba.spar.station, fart: 0, vantar: 3 + n * 4 }); besokare.slice(n * 7, n * 7 + 7).forEach((b, i) => { b.gor = 'bana'; b.bana = ba; if (i < 4) b.sate = i; else { ba.ko.push(b); b.p.copy(ba.koPlats(i - 4)); b.v = Math.PI / 2; } }); });
   ritaMal(); ljussatt(); for (const l of lampor) l.visible = false; kameraLage(0, true);
 }
@@ -633,22 +644,24 @@ function klarMed(id) {
   byt('spelar');
   const n = nytt ? FLER_TJUVAR_EFTER.indexOf(klara.size) : -1; if (n >= 0) { tjuvar[n + 1].lage = 'letar'; ropa('Nu kommer en tjuv till!', 2.2); ljud.tjuv(); return true; }
 }
-function samlaPublik() { for (const ba of BANOR) ba.ko.length = 0; besokare.forEach((b, i) => { b.sate = -1; b.rutsch = null; if (b.p.trappa || b.p.y) { b.p.trappa = null; b.p.set(95, 0, -11); } b.gorTid = 0; const rad = Math.floor(i / 14), k = i % 14; b.plats = V((k - 6.5) * 1.5 + (rad % 2) * 0.7, 0, 3.6 + rad * 1.7); if (Math.abs(b.plats.x) < 1.4 && lage !== 'sjunger') b.plats.x += b.plats.x < 0 ? -0.9 : 0.9; }); }
+function samlaPublik() { for (const ba of BANOR) ba.ko.length = 0; besokare.forEach((b, i) => { b.sate = -1; b.rutsch = null; b.stol = null; if (b.p.trappa || b.p.y) { b.p.trappa = null; b.p.set(95, 0, -11); } b.gorTid = 0; const rad = Math.floor(i / 14), k = i % 14; b.plats = V((k - 6.5) * 1.5 + (rad % 2) * 0.7, 0, 3.6 + rad * 1.7); if (Math.abs(b.plats.x) < 1.4 && lage !== 'sjunger') b.plats.x += b.plats.x < 0 ? -0.9 : 0.9; }); }
 function gorSak() { // den gula knappen, eller när Charlie kliver in i en ring
-  if (lage === 'aker') { handerUpp = 1.6; ljud.wii(); return; }
+  if (lage === 'aker' || lage === 'tur') { handerUpp = 1.6; ljud.wii(); return; }
   if (lage === 'rutsch') { rut.kraft = Math.min(1, rut.kraft + 0.5); ljud.paddla(); return; }
   if (!nu || (lage !== 'spelar' && lage !== 'klar')) return; vackLjud(); malPunkt = null; auto = nu; slappt = false;
   if (nu.id === 'scen') { haller = false; return borjaSjunga(); }
   if (nu.bana) { haller = false; aktiv = nu.bana; byt('vantar'); tona(() => { byt('aker'); Object.assign(aktiv, { s: aktiv.spar.station, fart: 0, vantar: 0 }); bytPassagerare(aktiv); ropa('Här är du säker!', 2); kameraLage(0, true); tjuvar[0].lage = 'ko'; tjuvar[0].tid = 99; }); return; }
+  if (nu.tur) { haller = false; tur = nu; byt('vantar'); tona(() => { minStol = null; minStol = ledigStol(tur) || tur.tur.platser[0]; for (const b of besokare) if (b.stol === minStol) { b.stol = null; b.p.copy(tur.av); valjMal(b); } byt('tur'); tur.tur.fart = tur.id === 'hjul' ? Math.PI * 2 / TUR_TID / 0.12 : 1.8; ropa('Här är du säker!', 2); kameraLage(0, true); tjuvar[0].lage = 'ko'; tjuvar[0].tid = 99; }); return; }
   if (nu.rutsch) { // tjuven springer upp för trappan och åker efter
     haller = false; const ru = nu.rutsch, t = tjuvar[0]; rut = { ru, s: 1, fart: 3, kraft: 0.6, ts: 1 - RUTSCH_FORSPRANG }; for (const b of besokare) if (b.rutsch === ru) { b.rutsch = null; b.p.set(95, 0, -11); valjMal(b); }
     byt('rutsch'); t.lage = 'rutsch'; ljud.tjuv(); ropa('Tjuven åker efter! Tryck snabbt!', 2.6); kameraLage(0, true); return;
   }
   byt('gor'); taBortSak(); const m = MAT[nu.id]; if (m) { sakenIHanden = m; charlie.g.add(m.g); m.g.visible = true; }
 }
-function hoppaAv() {
+function hoppaAv() { // tjuven väntar i kön när man kliver av
   byt('vantar'); tona(() => {
-    const st = STALLEN.find((s) => s.bana === aktiv), t = tjuvar[0]; cp.copy(aktiv.av); cv = 0; t.p.copy(aktiv.koPlats(0)).x += 1.4; t.p.trappa = null; t.v = Math.PI / 2; t.lage = 'ko'; t.tid = TJUV_I_KON;
+    const st = tur || STALLEN.find((s) => s.bana === aktiv), t = tjuvar[0]; cp.copy(tur ? tur.av : aktiv.av); cv = 0; if (tur) { tur.tur.fart = 1; t.p.copy(tur.tjuvP); } else t.p.copy(aktiv.koPlats(0)).x += 1.4;
+    tur = minStol = null; t.p.trappa = null; t.vag = null; t.v = Math.PI / 2; t.lage = 'ko'; t.tid = TJUV_I_KON;
     if (!klarMed(st.id) && lage === 'spelar') { ropa('Tjuven står i kön! Spring!', 2.4); ljud.tjuv(); } kameraLage(0, true);
   });
 }
@@ -664,43 +677,76 @@ function borjaSjunga() { vackLjud(); byt('sjunger'); samlaPublik(); besokare.for
 
 // ---- Styrning ----
 const stral = new THREE.Raycaster(), golv = new THREE.Plane(V(0, 1, 0), 0), pek = new THREE.Vector2();
-function peka(e) { pek.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); stral.setFromCamera(pek, kamera); golv.constant = -cp.y; const p = V(); if (!stral.ray.intersectPlane(golv, p) || p.distanceTo(cp) > 40) p.copy(stral.ray.direction).setY(0).normalize().multiplyScalar(20).add(cp); malPunkt = p; } // pekar man på himlen springer hon åt det hållet
+function peka(e) { pek.set(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2); stral.setFromCamera(pek, kamera); if (lage === 'spelar') for (const o = stral.ray.origin, d = stral.ray.direction, q = V(), n = { i: 0 }; n.i < 260; n.i++) { // pekar man på en trappa, ett torn eller en station går hon dit
+    q.copy(o).addScaledVector(d, n.i * 0.3); if (q.y < -0.3) break;
+    for (const t of TRAPPOR) if (Math.abs(q.x - t.x) < 2.4 && q.z < t.fot && q.z > t.topp - 4.4 && q.y < trappHojd(t, q.z) + (q.z < t.topp ? 4.5 : 0.3)) { malPunkt = V(begransa(q.x, t.x - 1.2, t.x + 1.2), 0, q.z < t.topp + 2 ? t.topp - 2 : q.z); malPunkt.trappa = t; return; }
+    for (const { ring } of BANOR) if (Math.abs(q.x - ring.x + 6) < 10 && q.z < ring.z - 6 && q.z > ring.z - 14 && q.y < 6.5) { malPunkt = ring.clone(); return; }
+  }
+  golv.constant = -cp.y; const p = V(); if (!stral.ray.intersectPlane(golv, p) || p.distanceTo(cp) > 40) p.copy(stral.ray.direction).setY(0).normalize().multiplyScalar(20).add(cp); malPunkt = p; } // pekar man på himlen springer hon åt det hållet
 let pekX = 0, pekY = 0;
-addEventListener('pointerdown', (e) => { if (e.button > 0 || e.target.closest('button,.ruta,a')) return; vackLjud(); haller = true; pekX = e.clientX; pekY = e.clientY; if (lage === 'spelar' || lage === 'klar') peka(e); else if (lage === 'rutsch' || lage === 'aker') gorSak(); });
+addEventListener('pointerdown', (e) => { if (e.button > 0 || e.target.closest('button,.ruta,a')) return; vackLjud(); haller = true; pekX = e.clientX; pekY = e.clientY; if (lage === 'spelar' || lage === 'klar') peka(e); else if (['rutsch', 'aker', 'tur'].includes(lage)) gorSak(); });
 addEventListener('pointermove', (e) => { pekX = e.clientX; pekY = e.clientY; });
 for (const h of ['pointerup', 'pointercancel', 'blur']) addEventListener(h, () => { haller = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 $('tryck').onclick = () => { $('tryck').blur(); gorSak(); };
-addEventListener('keydown', (e) => { if (e.repeat || !(['Space', 'Enter'].includes(e.code) || (lage === 'rutsch' && e.code.startsWith('Arrow')))) return; if (['spelar', 'klar', 'aker', 'rutsch'].includes(lage)) { e.preventDefault(); gorSak(); } });
+addEventListener('keydown', (e) => { if (e.repeat || !(['Space', 'Enter'].includes(e.code) || (lage === 'rutsch' && e.code.startsWith('Arrow')))) return; if (['spelar', 'klar', 'aker', 'tur', 'rutsch'].includes(lage)) { e.preventDefault(); gorSak(); } });
 
-function knuffaUt(p, r = 0.45) { // stoppa vid hinder, trappräcken och områdenas kanter
+function knuffaUt(p, r = 0.45) { // stoppa vid hinder, trappräcken och häcken
   for (const t of TRAPPOR) { // i en trappa går man bara upp och ner
-    const dx = p.x - t.x; if (p.trappa !== t && (Math.abs(dx) > 2.3 || p.z > t.fot || p.z < t.topp - 4.4)) continue;
-    if (p.trappa !== t) { if (p.z > t.fot - 0.9 && Math.abs(dx) < 1.75) p.trappa = t; else { p.x = t.x + (dx < 0 ? -2.3 : 2.3); continue; } }
+    if (p.trappa !== t) { const dx = p.x - t.x, a = t.topp - 4.4; if (Math.abs(dx) > 2.3 || p.z > t.fot || p.z < a) continue; if (p.z > t.fot - 1) p.trappa = t; else { if (p.z - a < 2.3 - Math.abs(dx)) p.z = a; else p.x = t.x + (dx < 0 ? -2.3 : 2.3); continue; } }
     p.x = begransa(p.x, t.x - 1.25, t.x + 1.25); p.z = Math.max(p.z, t.topp - 3.6); p.y = trappHojd(t, p.z); if (p.z > t.fot + 0.1) { p.trappa = null; p.y = 0; } return;
   }
-  for (const [x, z, hr] of hinder) { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz), m = hr + r; if (d < m) { const k = m / (d || 1); p.x = x + (dx || 0.01) * k; p.z = z + dz * k; } }
-  let bx = 0, bz = 0, bd = Infinity; for (const [x1, x2, z1, z2] of OMRADEN) { const x = begransa(p.x, x1, x2), z = begransa(p.z, z1, z2), d = Math.hypot(x - p.x, z - p.z); if (d < bd) { bd = d; bx = x; bz = z; } if (!d) break; } p.x = bx; p.z = bz;
-}
-// Vilket håll ska en figur gå åt? Genom gångarna mellan områdena och via trappans fot.
-const zon = (x) => (x < -55 ? -1 : x > 55 ? 1 : 0), vagP = V();
-function vag(p, mal) {
-  if (p.trappa !== (mal.trappa || null)) { const t = p.trappa || mal.trappa; if (p.trappa) return vagP.set(t.x, 0, t.fot + 1.5); if (Math.abs(p.x - t.x) < 1 && p.z < t.fot + 2.2 && p.z > t.fot - 1) return vagP.set(t.x, 0, p.z - 2); mal = V(t.x, 0, t.fot + 1.5); }
-  const a = zon(p.x), b = zon(mal.x); if (a !== b) { const sida = a || b; mal = V(sida * (a ? 54 : 56.5), 0, sida < 0 ? 8 : 0); }
-  if (a > 0 && !p.trappa) for (const t of TRAPPOR) { // runt trappans fot i stället för rakt in i räcket
-    const fran = Math.sign(p.x - t.x), kant = t.fot + 0.6; if (mal.trappa === t || fran * (mal.x - t.x) >= 0 || p.z + (mal.z - p.z) * (t.x - p.x) / (mal.x - p.x) > kant) continue;
-    return vagP.set(t.x + (p.z < kant ? 2.9 : -2.9) * fran, 0, t.fot + 1.6);
+  for (const [x1, x2, z1, z2] of lador) { // ut genom närmaste sida
+    const a = p.x - x1 + r, b = x2 + r - p.x, c = p.z - z1 + r, d = z2 + r - p.z, m = Math.min(a, b, c, d); if (m <= 0) continue; if (m === a) p.x -= a; else if (m === b) p.x += b; else if (m === c) p.z -= c; else p.z += d;
   }
-  return mal;
+  for (const [x, z, hr] of hinder) { const dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz), m = hr + r; if (d < m) { const k = m / (d || 1); p.x = x + (dx || 0.01) * k; p.z = z + dz * k; } }
+  p.x = begransa(p.x, VARLD[0], VARLD[1]); p.z = begransa(p.z, VARLD[2], VARLD[3]);
+}
+
+// ---- Hitta vägen ---- Världen delas in i rutor på en meter. Är det fritt går man rakt fram, annars letas en väg runt hindren (A*).
+const RX = VARLD[1] - VARLD[0] + 1, RZ = VARLD[3] - VARLD[2] + 1; let rutor = null, ringar = null, undvik = 0, letat = 0; // ringar: vilket ställe en ruta hör till. Charlie går runt andra ringar än den hon ska till.
+const ruta = (x, z) => begransa(Math.round(z - VARLD[2]), 0, RZ - 1) * RX + begransa(Math.round(x - VARLD[0]), 0, RX - 1);
+const rutP = (i) => V(i % RX + VARLD[0], 0, Math.floor(i / RX) + VARLD[2]);
+function byggRutor() {
+  rutor = new Uint8Array(RX * RZ); ringar = new Uint8Array(RX * RZ); const m = 0.75, alla = [...lador, ...TRAPPOR.map((t) => [t.x - 1.9, t.x + 1.9, t.topp - 4, t.fot - 0.2])];
+  for (let i = 0; i < rutor.length; i++) { const { x, z } = rutP(i); if (alla.some(([a, b, c, d]) => x > a - m && x < b + m && z > c - m && z < d + m) || hinder.some(([a, b, r]) => Math.hypot(a - x, b - z) < r + m)) rutor[i] = 1; STALLEN.forEach((s, k) => { if (!s.rutsch && Math.hypot(s.p.x - x, s.p.z - z) < s.r * 0.8 + 0.6) ringar[i] = k + 1; }); }
+}
+function fri(x, z) { if (!rutor) byggRutor(); return !rutor[ruta(x, z)]; }
+const iVagen = (i, a, b) => { const k = ringar[i]; return k && k !== ringar[ruta(a.x, a.z)] && k !== ringar[ruta(b.x, b.z)]; };
+function friLinje(a, b) { const l = Math.hypot(b.x - a.x, b.z - a.z), n = Math.ceil(l / 0.4); for (let i = 1; i <= n; i++) { const x = a.x + (b.x - a.x) * i / n, z = a.z + (b.z - a.z) * i / n; if (!fri(x, z) || (undvik && iVagen(ruta(x, z), a, b))) return false; } return true; }
+function narmastFri(x, z) { for (let r = 0; r < 16; r += 0.5) for (let k = 0; k < 16; k++) { const a = x + Math.cos(k * 0.3927) * r, b = z + Math.sin(k * 0.3927) * r; if (fri(a, b)) return ruta(a, b); } return ruta(x, z); }
+const kostnad = new Float32Array(RX * RZ), fran = new Int32Array(RX * RZ);
+function letaVag(a, b) {
+  const start = narmastFri(a.x, a.z), mal = narmastFri(b.x, b.z), mx = mal % RX, mz = Math.floor(mal / RX), hog = [[0, start]]; kostnad.fill(Infinity); kostnad[start] = 0; fran[start] = -1;
+  const upp = (e) => { let i = hog.push(e) - 1; while (i) { const f = (i - 1) >> 1; if (hog[f][0] <= e[0]) break; hog[i] = hog[f]; i = f; } hog[i] = e; };
+  const ner = () => { const ut = hog[0], e = hog.pop(); if (hog.length) { let i = 0; for (;;) { let k = i * 2 + 1; if (k >= hog.length) break; if (k + 1 < hog.length && hog[k + 1][0] < hog[k][0]) k++; if (hog[k][0] >= e[0]) break; hog[i] = hog[k]; i = k; } hog[i] = e; } return ut[1]; };
+  const klart = new Uint8Array(RX * RZ);
+  while (hog.length) {
+    const i = ner(); if (i === mal) break; if (klart[i]) continue; klart[i] = 1; const x = i % RX, z = Math.floor(i / RX);
+    for (let dz = -1; dz < 2; dz++) for (let dx = -1; dx < 2; dx++) {
+      const nx = x + dx, nz = z + dz, n = nz * RX + nx; if ((!dx && !dz) || nx < 0 || nz < 0 || nx >= RX || nz >= RZ || rutor[n] || (dx && dz && (rutor[i + dx] || rutor[i + dz * RX]))) continue;
+      const k = kostnad[i] + (dx && dz ? 1.414 : 1) + (undvik && iVagen(n, a, b) ? 12 : 0); if (k < kostnad[n]) { kostnad[n] = k; fran[n] = i; upp([k + Math.hypot(nx - mx, nz - mz), n]); }
+    }
+  }
+  if (kostnad[mal] === Infinity) return [b.clone()]; const ut = []; for (let i = mal; i >= 0; i = fran[i]) ut.push(rutP(i)); ut.reverse(); ut.push(V(b.x, 0, b.z)); return ut;
+}
+const vagP = V();
+function vag(o, mal) { // punkten figuren ska gå mot just nu för att komma till mal
+  const p = o.p;
+  if (p.trappa !== (mal.trappa || null)) { const t = p.trappa || mal.trappa; if (p.trappa) return vagP.set(t.x, 0, t.fot + 1.5); if (Math.abs(p.x - t.x) < 1 && p.z < t.fot + 2.2 && p.z > t.fot - 1.2) return vagP.set(t.x, 0, p.z - 2); mal = V(t.x, 0, t.fot + 1.5); }
+  if (p.trappa) return mal;
+  undvik = o === gang && lage === 'spelar';
+  const w = o.vag; if (o !== gang && !w && tid < o.friTill && o.friTill < tid + 1) return mal; if ((!w || tid > w.koll) && friLinje(p, mal)) { o.vag = null; o.friTill = tid + 0.2; return mal; } // kollar sikten några gånger i sekunden
+  const flyttad = w ? Math.hypot(w.mal.x - mal.x, w.mal.z - mal.z) : 99;
+  if (!w || tid < w.tid || (flyttad > 1 && tid - w.tid > 0.25) || tid - w.tid > 6) { if (o !== gang && letat > 2) return w ? w.p[w.i] : mal; letat++; o.vag = { mal: mal.clone(), tid, p: letaVag(p, mal), i: 0, koll: 0 }; }
+  const v = o.vag; if (tid > v.koll) { v.koll = tid + 0.15; for (let i = Math.min(v.p.length - 1, v.i + 14); i > v.i; i--) if (friLinje(p, v.p[i])) { v.i = i; break; } }
+  if (Math.hypot(v.p[v.i].x - p.x, v.p[v.i].z - p.z) < 0.4 && v.i < v.p.length - 1) v.i++;
+  return v.p[v.i];
 }
 const vrid = (fran, till, k) => { let d = till - fran; d = Math.atan2(Math.sin(d), Math.cos(d)); return fran + d * k; };
-function gaMot(o, dit, fart, dt) { // tjuvar och besökare: går mot målet och runt hinder
-  const mal = o === gang ? dit : vag(o.p, dit);
-  const dx = mal.x - o.p.x, dz = mal.z - o.p.z, d = Math.hypot(dx, dz) || 1; if (d < 0.15) return 0; let rx = dx / d, rz = dz / d;
-  if (!o.p.trappa) for (const [x, z, hr] of hinder) { // sväng av i tid om ett hinder står i vägen
-    const hx = x - o.p.x, hz = z - o.p.z, fram = hx * rx + hz * rz, tvars = hx * rz - hz * rx, m = hr + 0.8; if (fram > 0 && fram < Math.min(d, hr + 3) && Math.abs(tvars) < m) { const t = (tvars > 0 ? -1 : 1) * (1 - Math.abs(tvars) / m) * 1.5; rx += rz * t; rz -= (dx / d) * t; const l = Math.hypot(rx, rz); rx /= l; rz /= l; }
-  }
-  o.p.x += rx * fart * dt; o.p.z += rz * fart * dt; o.v = vrid(o.v, Math.atan2(rx, rz), Math.min(1, dt * 8)); return d;
+function gaMot(o, dit, fart, dt) { // går mot målet och runt hinder
+  const mal = vag(o, dit), dx = mal.x - o.p.x, dz = mal.z - o.p.z, d = Math.hypot(dx, dz); if (d < 0.1) return d; const l = Math.min(1, fart * dt / d);
+  o.p.x += dx * l; o.p.z += dz * l; o.v = vrid(o.v, Math.atan2(dx, dz), Math.min(1, dt * 8)); return Math.hypot(dit.x - o.p.x, dit.z - o.p.z);
 }
 
 const gang = { p: cp, v: 0 }; // Charlie när hon springer dit man klickat
@@ -727,25 +773,26 @@ function stegTjuv(t, nr, dt) {
 function blevTagen() { forluster++; taBortSak(); malPunkt = null; byt('tagen'); for (const x of tjuvar) x.fart = 0; ljud.tagen(); ropa('Tjuven tog dig!', 2.2); }
 
 function steg(dt) { // ett steg i spelet, utan att rita något (går att köra i test)
-  tid += dt; lageTid += dt; kopparIgen -= dt; handerUpp -= dt; cFart = 0;
+  tid += dt; letat = 0; lageTid += dt; kopparIgen -= dt; handerUpp -= dt; cFart = 0;
   if (ropTid > 0 && (ropTid -= dt) <= 0) $('ropa').classList.add('dold');
   if (efterTona && (efterTona.tid -= dt) <= 0) { const { gor } = efterTona; efterTona = null; gor(); $('tona').classList.remove('pa'); }
   const trycker = !pekStyr && (knappar.hoger || knappar.vanster || knappar.ner || knappar.upp) || haller; if (!trycker) slappt = true;
   if (lage === 'bil') {
-    const u = Math.min(1, lageTid / 3.2); stallBil(u * (2 - u) * 0.999); if (lageTid > 3.9) { byt('spelar'); cv = -Math.PI / 2; ropa('Akta dig för tjuven!', 2.4, false); sag('Akta dig för tjuven, den är farlig! Spring in på röda mattan!'); }
+    const u = Math.min(1, lageTid / 3.2); stallBil(u * (2 - u) * 0.999); if (lageTid > 3.9) { byt('spelar'); urBilen = 0.7; cv = -Math.PI / 2; ropa('Akta dig för tjuven!', 2.4, false); sag('Akta dig för tjuven, den är farlig! Spring in på röda mattan!'); }
   } else if (lage === 'rutsch') {
     const r = rut.ru.spar.ram(rut.s); rut.kraft = Math.max(0, rut.kraft - 0.75 * dt); rut.fart += (RUTSCH_FART - r.lut * 3 + rut.kraft * RUTSCH_TRYCK - rut.fart) * Math.min(1, dt * 4); rut.s += rut.fart * dt; rut.ts = Math.min(rut.s - 0.9, rut.ts + (RUTSCH_TJUV + klara.size * TJUV_SNABBARE - Math.min(LATTARE_MAX, forluster * LATTARE_PER_GANG)) * dt);
     if (Math.random() < dt * 14) stank(r.p.clone().addScaledVector(r.upp, 0.3), '#d9f6ff', 1, 3, 0.09);
     if (rut.s > rut.ru.spar.langd - 1.5) plumsa(); else if (rut.s - rut.ts < 1.3) blevTagen();
+  } else if (lage === 'tur') { if (lageTid > TUR_TID) hoppaAv();
   } else if (lage === 'spelar' || lage === 'klar') {
     let dx = (knappar.hoger ? 1 : 0) - (knappar.vanster ? 1 : 0), dz = (knappar.ner ? 1 : 0) - (knappar.upp ? 1 : 0);
-    if (pekStyr) dx = dz = 0; if (dx || dz) malPunkt = null; else if (haller) peka({ clientX: pekX, clientY: pekY });
-    if (!dx && !dz && malPunkt) { dx = malPunkt.x - cp.x; dz = malPunkt.z - cp.z; if (Math.hypot(dx, dz) < 0.35) { dx = dz = 0; if (!haller) malPunkt = null; } }
+    if (pekStyr) dx = dz = 0; if (urBilen > 0) { urBilen -= dt; dx = dz = 0; malPunkt = V(1.5, 0, 48.5); } else if (dx || dz) malPunkt = null; else if (haller) peka({ clientX: pekX, clientY: pekY });
+    if (!dx && !dz && malPunkt) { dx = malPunkt.x - cp.x; dz = malPunkt.z - cp.z; if (Math.hypot(dx, dz) < 0.35 && (cp.trappa || null) === (malPunkt.trappa || null)) { dx = dz = 0; if (!haller) malPunkt = null; } }
     const l = Math.hypot(dx, dz);
     if (l) { const fx = cp.x, fz = cp.z; cFart = CHARLIE_FART; if (malPunkt) { gang.v = cv; gaMot(gang, malPunkt, cFart, dt); cv = gang.v; } else { cp.x += dx / l * cFart * dt; cp.z += dz / l * cFart * dt; cv = vrid(cv, Math.atan2(dx, dz), Math.min(1, dt * 12)); } knuffaUt(cp); if (Math.hypot(cp.x - fx, cp.z - fz) < cFart * dt * 0.2) { stillaTid += dt; if (stillaTid > 0.4 && !haller) malPunkt = null; } else stillaTid = 0; }
     const val = lage === 'klar' ? [SCENSTALLE] : STALLEN; nu = val.find((s) => Math.hypot(s.p.x - cp.x, s.p.z - cp.z) < s.r && Math.abs(s.p.y - cp.y) < 1.5) || null; if (!nu) auto = null;
-    // Första gången startar allt av sig självt i ringen. Mat och fiskar väntar om en tjuv är alldeles nära.
-    if (nu && nu !== auto && lage === 'spelar' && !klara.has(nu.id) && Math.hypot(nu.p.x - cp.x, nu.p.z - cp.z) < nu.r * 0.8 && (nu.bana || nu.rutsch || !tjuvar.some((t) => t.lage === 'jagar' && t.p.distanceTo(cp) < 9))) gorSak();
+    // Allt startar av sig självt i ringen, även andra gången. Man måste gå ut ur ringen innan det kan starta igen.
+    if (nu && nu !== auto && lage === 'spelar' && Math.hypot(nu.p.x - cp.x, nu.p.z - cp.z) < nu.r * 0.8) gorSak();
   } else if (lage === 'gor') {
     cv = vrid(cv, nu.id === 'fisk' ? Math.PI : 0.35, Math.min(1, dt * 8));
     if (sakenIHanden && smultit < 5 && lageTid - 0.6 > BETT_TID * (smultit + 0.45)) { // en riktig tugga: ett klot skärs bort ur maten
@@ -760,15 +807,17 @@ function steg(dt) { // ett steg i spelet, utan att rita något (går att köra i
     if (lageTid > 1 && !konf.visible) kastaKonfetti(V(0, 6, -4)); if (konf.visible && Math.floor(lageTid / 5) !== Math.floor((lageTid - dt) / 5)) kastaKonfetti(V(0, 6, -4));
     if (lageTid > SANG_TID) { byt('vunnit'); ljud.jubel(); forluster = 0; $('slutRubrik').textContent = 'Du vann!'; $('slutText').textContent = 'Hela nöjesparken jublar för dig!'; $('slutKnapp').textContent = 'Spela igen'; $('slutKnapp').onclick = tillMeny; $('slutIgen').classList.remove('dold'); visaRuta('slut'); sag('Bravo! Du vann!'); }
   } else if (lage === 'tagen' && lageTid > 2.2 && $('slut').classList.contains('dold')) { $('slutRubrik').textContent = 'Tjuven tog dig!'; $('slutText').textContent = 'Nu börjar hela spelet om.'; $('slutKnapp').textContent = 'Börja om'; $('slutKnapp').onclick = () => { nollstall(); borja(); }; $('slutIgen').classList.add('dold'); visaRuta('slut'); }
-  if (['spelar', 'gor', 'aker', 'klar', 'rutsch'].includes(lage)) for (const [i, t] of tjuvar.entries()) if (stegTjuv(t, i, dt)) { blevTagen(); break; }
+  if (['spelar', 'gor', 'aker', 'tur', 'klar', 'rutsch'].includes(lage)) for (const [i, t] of tjuvar.entries()) if (stegTjuv(t, i, dt)) { blevTagen(); break; }
   for (const ba of BANOR) stegTag(ba, dt); flyttaStank(dt);
   for (const b of besokare) {
     b.gar = 0; if (b.sate >= 0) continue;
+    if (b.stol) { if ((b.turTid -= dt) <= 0) { b.stol = null; b.p.copy(b.st.av).add(V(Math.random() * 2 - 1, 0, 0)); valjMal(b); } continue; }
     if (b.rutsch) { b.rutschS += dt * 7; if (b.rutschS > b.rutsch.spar.langd - 1.5) { stank(V(95, 0.7, -18), '#bdeeff', 6, 4); b.rutsch = null; b.p.set(93 + Math.random() * 4, 0, -11.4); valjMal(b); } continue; }
     const iKo = b.plats || b.gor !== 'bana' ? -1 : b.bana.ko.indexOf(b), mal = b.plats || (iKo >= 0 ? b.bana.koPlats(iKo) : b.mal);
     if (b.vila > 0 && !b.plats) { b.vila -= dt; continue; }
     const fart = b.plats ? 3.4 : b.fart, d = Math.hypot(mal.x - b.p.x, mal.z - b.p.z);
     if (d < 0.5) { if (b.plats) b.v = vrid(b.v, Math.PI, Math.min(1, dt * 6)); else if (iKo >= 0) b.v = vrid(b.v, Math.PI / 2, Math.min(1, dt * 6));
+      else if (b.gor === 'tur') { const stol = ledigStol(b.st); if (stol) { b.stol = stol; b.turTid = 26; b.gor = null; } else valjMal(b); }
       else if (b.gor === 'rutsch') { const ru = RUTSCHOR.find((q) => q.trappa === mal.trappa); if (b.p.trappa === ru.trappa && !(rut && rut.ru === ru) && !besokare.some((q) => q.rutsch === ru && q.rutschS < 6)) { b.p.trappa = null; b.p.y = 0; b.rutsch = ru; b.rutschS = 0; b.gor = null; } }
       else if (b.gor && b.gor !== 'bana') { if (b.gorTid <= 0) b.gorTid = 4 + Math.random() * 4; b.gorTid -= dt; b.v = vrid(b.v, b.gor === 'fisk' ? Math.PI : Math.sin(b.i) * 0.8, Math.min(1, dt * 6)); if (b.gorTid <= 0) valjMal(b); }
       else { valjMal(b); b.vila = Math.random() * 3; } }
@@ -780,11 +829,13 @@ let pekStyr = false; // motor.js gör om tryck på skärmen till piltangenter. D
 addEventListener('touchstart', () => { pekStyr = true; }, { passive: true }); addEventListener('keydown', () => { pekStyr = false; });
 
 // ================= KAMERA OCH LJUS =================
-const kP = V(), kM = V(), kU = V(0, 1, 0), r1 = {}, r2 = {}, r3 = {}, m4 = new THREE.Matrix4();
+const kP = V(), kM = V(), kU = V(0, 1, 0), kUpp = V(0, 1, 0), r1 = {}, r2 = {}, r3 = {}, m4 = new THREE.Matrix4();
 function kameraLage(dt, hoppaDit = false) {
   const st = innerWidth < innerHeight, p = V(), m = V(), u = V(0, 1, 0); let mj = 6;
   if (lage === 'aker') { const { spar, s } = aktiv; spar.ram(s, r1); spar.ram(s - 6, r2); spar.ram(s + 5, r3); p.copy(r2.p).addScaledVector(r2.upp, 3.7).addScaledVector(r2.sida, st ? 0.6 : 1.6); m.copy(r3.p).addScaledVector(r3.upp, 1); u.copy(r1.upp); mj = 11; }
-  else if (lage === 'rutsch' || (lage === 'tagen' && rut)) { const { spar } = rut.ru; spar.ram(rut.s, r1); spar.ram(rut.s + 5.5, r2); spar.ram(rut.s - 5, r3); const n = Math.max(0, rut.s + 5.5 - spar.langd); p.copy(r2.p).addScaledVector(r2.fram, n).add(V(0, st ? 3.6 : 3, 0)).addScaledVector(r2.sida, st ? 0.2 : 0.7); m.copy(r3.p).lerp(r1.p, st ? 0.85 : 0.6).add(V(0, 0.8, 0)); mj = 22; } // framifrån, så att man ser tjuven komma
+  else if (minStol && lage === 'tur') { // karusellen: bredvid hästen. Pariserhjulet: framför korgen
+    minStol.getWorldPosition(m); const hj = tur.id === 'hjul'; if (hj) { p.set(Math.sin(0.35), 0.12, Math.cos(0.35)).multiplyScalar(st ? 9 : 7.5).add(m); m.y -= 0.6; } else { p.copy(m).sub(V(17, 0, 16)).setY(0).normalize().multiplyScalar(st ? 6 : 5).applyAxisAngle(kUpp, 0.5).add(m); p.y = 3.6; m.y += 0.5; } mj = 14;
+  } else if (rut && (lage === 'rutsch' || lage === 'tagen')) { const { spar } = rut.ru; spar.ram(rut.s, r1); spar.ram(rut.s + 5.5, r2); spar.ram(rut.s - 5, r3); const n = Math.max(0, rut.s + 5.5 - spar.langd); p.copy(r2.p).addScaledVector(r2.fram, n).add(V(0, st ? 3.6 : 3, 0)).addScaledVector(r2.sida, st ? 0.2 : 0.7); m.copy(r3.p).lerp(r1.p, st ? 0.85 : 0.6).add(V(0, 0.8, 0)); mj = 22; } // framifrån, så att man ser tjuven komma
   else if (lage === 'sjunger' || lage === 'vunnit') { const v = Math.sin(lageTid * 0.3) * 3, nara = lage === 'sjunger' && Math.floor(lageTid / 7) % 2; p.set(v, nara ? 3.6 : 7, nara ? -2 : st ? 17 : 20); m.set(0, nara ? 2.4 : 3.2, -9); mj = 2.5; }
   else if (lage === 'meny') { p.set(Math.sin(tid * 0.3) * 0.6 - (st ? 2.6 : 5.2), 3.3, st ? 71 : 69); m.set(st ? -2.6 : -5.2, 3.3, 40); mj = 3; }
   else if (lage === 'bil') { p.set(2, 6.5, st ? 72 : 69); m.copy(charliesBil.position).lerp(V(0, 3, 40), 0.35); mj = 3; }
@@ -817,13 +868,13 @@ function uppdatera(dt) {
   steg(dt); for (const f of snurror) f(dt, tid);
   const kvall = lage === 'sjunger' || lage === 'vunnit' ? 1 : 0; if (natt !== kvall) { natt += begransa(kvall - natt, -dt, dt * 0.8); ljussatt(); }
   // Charlie
-  const g = charlie.g, d = charlie.del, aker = lage === 'aker', vagn = aktiv.vagnar[0], iBil = lage === 'meny' || lage === 'bil', rutar = !!rut && (lage === 'rutsch' || lage === 'tagen'); charlie.bas = cp.y; badring.visible = rutar;
-  if (aker || iBil || rutar) {
-    const i = aker ? vagn : iBil ? charliesBil : flotte; if (rutar) { rut.ru.spar.ram(rut.s, r1); flotte.position.copy(r1.p); flotte.quaternion.setFromRotationMatrix(m4.makeBasis(r1.sida, r1.upp, r1.fram)); }
-    if (g.parent !== i) { i.add(g); g.rotation.set(0, 0, 0); g.position.set(iBil ? 0.1 : 0, iBil ? 0.38 : rutar ? -0.62 : -0.12, iBil ? -0.95 : -0.25); g.rotation.y = iBil ? -1.1 : 0; d.kjol.scale.set(0.95, 0.6, 1.05); d.kjol.position.set(0, 0.84, 0.06); }
-    d.benV.rotation.x = d.benH.rotation.x = -1.45; const upp = handerUpp > 0 || (rutar && lage !== 'tagen' && Math.sin(tid * 2) > 0.2) || iBil, m = upp ? 2.75 + Math.sin(tid * 11) * 0.12 : 0.15; for (const [a, t] of [[d.armV, -1], [d.armH, 1]]) a.rotation.set(upp ? 0 : -1.1, 0, THREE.MathUtils.lerp(a.rotation.z, t * m, 0.2)); if (iBil) d.armV.rotation.set(-1, 0, -0.2);
+  const g = charlie.g, d = charlie.del, aker = lage === 'aker', vagn = aktiv.vagnar[0], iBil = lage === 'meny' || lage === 'bil', rutar = !!rut && (lage === 'rutsch' || lage === 'tagen'), iTur = lage === 'tur', iHjul = iTur && tur.id === 'hjul'; charlie.bas = cp.y; badring.visible = rutar;
+  if (aker || iBil || rutar || iTur) {
+    const i = iTur ? minStol : aker ? vagn : iBil ? charliesBil : flotte; if (rutar) { rut.ru.spar.ram(rut.s, r1); flotte.position.copy(r1.p); flotte.quaternion.setFromRotationMatrix(m4.makeBasis(r1.sida, r1.upp, r1.fram)); }
+    if (g.parent !== i) { i.add(g); g.rotation.set(0, 0, 0); g.position.set(iBil ? 0.1 : 0, iBil ? 0.38 : rutar ? -0.62 : -0.12, iBil ? -0.95 : -0.25); g.rotation.y = iBil ? -1.1 : 0; g.scale.setScalar(iHjul ? 1.25 : 1); if (iTur) g.position.set(0, iHjul ? -1.8 : -0.45, iHjul ? 0 : -0.1); d.kjol.scale.set(0.95, 0.6, 1.05); d.kjol.position.set(0, 0.84, 0.06); }
+    d.benV.rotation.x = d.benH.rotation.x = -1.45; const upp = handerUpp > 0 || (rutar && lage !== 'tagen' && Math.sin(tid * 2) > 0.2) || iBil || iHjul, m = upp ? 2.75 + Math.sin(tid * 11) * 0.12 : 0.15; for (const [a, t] of [[d.armV, -1], [d.armH, 1]]) a.rotation.set(upp ? 0 : -1.1, 0, THREE.MathUtils.lerp(a.rotation.z, t * m, 0.2)); if (iBil) d.armV.rotation.set(-1, 0, -0.2);
   } else {
-    if (g.parent !== scen) { scen.add(g); g.rotation.set(0, 0, 0); d.kjol.scale.set(1, 1, 1); d.kjol.position.set(0, 0.72, 0); }
+    if (g.parent !== scen) { scen.add(g); g.rotation.set(0, 0, 0); g.scale.setScalar(1); d.kjol.scale.set(1, 1, 1); d.kjol.position.set(0, 0.72, 0); }
     g.position.copy(cp); g.rotation.set(0, cv, 0);
     if (cFart) { charlie.ga(dt, cFart * 0.72); } else {
       for (const k of ['benV', 'benH', 'armV', 'armH']) d[k].rotation.x *= 0.8; d.armV.rotation.z = -0.12; d.armH.rotation.z = 0.12;
@@ -852,13 +903,13 @@ function uppdatera(dt) {
   }
   for (const b of besokare) ritaBesokare(b, b.gar || 0, kvall, tid); for (const n in delar) delar[n].instanceMatrix.needsUpdate = true;
   // Ringar, ridå och konfetti
-  for (const s of [...STALLEN, SCENSTALLE]) { const v = s === SCENSTALLE ? lage === 'klar' : (lage === 'spelar' || lage === 'meny') && !klara.has(s.id); s.ring.visible = s.pil.visible = v; if (v) { s.ring.scale.setScalar(1 + Math.sin(tid * 4) * 0.06); s.pil.position.y = s.p.y + 2.6 + Math.sin(tid * 4) * 0.25; s.pil.rotation.y += dt * 2; } }
+  for (const s of [...STALLEN, SCENSTALLE]) { const k = klara.has(s.id), v = s === SCENSTALLE ? lage === 'klar' : lage === 'spelar' || lage === 'meny'; s.ring.visible = v; s.pil.visible = v && !k; s.ring.material.color.set(k ? '#35b779' : '#ff3d8f'); if (v) { s.ring.scale.setScalar(1 + Math.sin(tid * 4) * 0.06); s.pil.position.y = s.p.y + 2.6 + Math.sin(tid * 4) * 0.25; s.pil.rotation.y += dt * 2; } }
   const oppen = ['klar', 'sjunger', 'vunnit'].includes(lage) ? 0.13 : 1; for (const r of ridaer) r.scale.x += (oppen - r.scale.x) * Math.min(1, dt * 2.5); lampor.forEach((l, i) => { l.rotation.z = Math.sin(tid * 1.6 + i) * 0.4; });
   flyttaKonfetti(dt); kameraLage(dt); visaKanter();
-  const c = aker ? vagn.position : rutar ? flotte.position : iBil ? charliesBil.position : cp; sol.position.set(c.x + 12, c.y + 30, c.z + 14); sol.target.position.copy(c);
+  const c = iTur ? minStol.getWorldPosition(stolP) : aker ? vagn.position : rutar ? flotte.position : iBil ? charliesBil.position : cp; sol.position.set(c.x + 12, c.y + 30, c.z + 14); sol.target.position.copy(c);
   if (vind) { const v = aker ? begransa((aktiv.fart - 7) / 12, 0, 1) : 0; vind.g.gain.setTargetAtTime(v * 0.22, ac.currentTime, 0.15); vind.f.frequency.setTargetAtTime(350 + v * 900, ac.currentTime, 0.15); }
   musik(tjuvar.some((t) => t.lage === 'jagar'));
-  const text = aker ? 'Händerna upp!' : lage === 'rutsch' ? 'Fortare!' : (lage === 'spelar' || lage === 'klar') && nu ? (klara.has(nu.id) && nu.id !== 'scen' ? nu.knapp + ' igen' : nu.knapp) : ''; if ($('tryck').textContent !== text) $('tryck').textContent = text; $('tryck').classList.toggle('dold', !text);
+  const text = aker || iTur ? 'Händerna upp!' : lage === 'rutsch' ? 'Fortare!' : (lage === 'spelar' || lage === 'klar') && nu ? (klara.has(nu.id) && nu.id !== 'scen' ? nu.knapp + ' igen' : nu.knapp) : ''; if ($('tryck').textContent !== text) $('tryck').textContent = text; $('tryck').classList.toggle('dold', !text);
 }
 // Badringen i rutschbanan
 const flotte = new THREE.Group(), badring = mesh(new THREE.TorusGeometry(0.52, 0.2, 12, 26), mat('#ff3d8f', { roughness: 0.35 }), 0, 0.16, 0.05); badring.rotation.x = Math.PI / 2; flotte.add(badring); scen.add(flotte);
@@ -869,5 +920,5 @@ tillMeny();
 startaLoop(uppdatera, { scen, kamera, renderer, ritaInte: () => !!window.__aktaTjuven?.paus });
 
 // Testkrok (paus = rita inte)
-window.__aktaTjuven = { paus: false, steg, uppdatera, gorSak, borja, tillMeny, klarMed, cp, tjuvar, STALLEN, SCENSTALLE, BANOR, RUTSCHOR, TRAPPOR, vag, hinder, ga: (x, z) => { malPunkt = V(x, 0, z); }, renderer, rita: () => { uppdatera(0.016); renderer.render(scen, kamera); },
+window.__aktaTjuven = { paus: false, steg, uppdatera, gorSak, borja, tillMeny, klarMed, cp, tjuvar, STALLEN, SCENSTALLE, BANOR, RUTSCHOR, TRAPPOR, hinder, lador, fri, VARLD, besokare, ga: (x, z, trappa = null) => { malPunkt = V(x, 0, z); malPunkt.trappa = trappa; }, renderer, rita: () => { uppdatera(0.016); renderer.render(scen, kamera); },
   get lage() { return { lage, lageTid, tid, klara: [...klara], nu: nu?.id, x: cp.x, z: cp.z, y: cp.y, rut: rut && { s: rut.s, ts: rut.ts, l: rut.ru.spar.langd }, tag: { s: aktiv.s, fart: aktiv.fart }, gor: besokare.map((b) => b.gorTid > 0 ? b.gor : b.sate >= 0 ? 'åker' : b.rutsch ? 'rutsch' : '').filter(Boolean).join(), forluster, besok: besokare.length }; } };
