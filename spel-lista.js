@@ -9,6 +9,18 @@
 // =============================================================
 window.SPEL = [
   {
+    mapp: "akta-tjuven",
+    mobil: false, // man springer runt i 3D: funkar med fingret, men passar bäst på dator och surfplatta
+    namn: "Akta dig för tjuven, den är farlig",
+    ikon: "🎢",
+    beskrivning: "Spring runt i Världens bästa nöjespark! Åk tre berg- och dalbanor, åk rutschbana i vattenlandet, ät i kioskerna och titta på fiskarna utan att tjuven tar dig. Klarar du det får du sjunga på scenen för hela parken. Idé: Charlie.",
+    typ: "3D · Spring · Tjuvjakt",
+    spelare: ["Charlie", "Alla"],
+    farg: ["#ff5fa5", "#ffc928"],
+    status: "klar",
+    ny: true,
+  },
+  {
     mapp: "fanga-tjuven",
     namn: "Fånga tjuven",
     ikon: "🦹",
