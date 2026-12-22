@@ -19,11 +19,11 @@ button:focus-visible{outline:4px solid var(--bla);outline-offset:3px}
 .dold{display:none!important}
 
 /* Under spelet */
-#mal{position:fixed;z-index:5;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;gap:7px;pointer-events:none}
-.malikon{width:50px;height:50px;border-radius:14px;border:3px solid var(--text);background:var(--blad);padding:4px;position:relative}
+#mal{position:fixed;z-index:5;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;gap:clamp(4px,1vw,7px);pointer-events:none}
+.malikon{width:clamp(28px,calc((100vw - 120px)/9 - 4px),50px);aspect-ratio:1;border-radius:clamp(8px,2vw,14px);border:3px solid var(--text);background:var(--blad);padding:4px;position:relative}
 .malikon svg{display:block;width:100%;height:100%}
 #mal .klar{background:#8fdc7a}
-#mal .klar::after{content:"";position:absolute;right:-7px;bottom:-5px;width:22px;height:22px;border-radius:50%;border:3px solid var(--text);background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10l4 5 8-10' fill='none' stroke='%23259b3d' stroke-width='4'/%3E%3C/svg%3E")}
+#mal .klar::after{content:"";position:absolute;right:-5px;bottom:-5px;width:18px;height:18px;border-radius:50%;border:3px solid var(--text);background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10l4 5 8-10' fill='none' stroke='%23259b3d' stroke-width='4'/%3E%3C/svg%3E")}
 .kant{position:fixed;z-index:4;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;pointer-events:none}
 .kant .malikon{width:46px;height:46px;border-radius:50%;background:var(--gul)}
 .kant.tjuv .malikon{background:var(--rod)}
@@ -66,7 +66,7 @@ button:focus-visible{outline:4px solid var(--bla);outline-offset:3px}
 
 <div id="meny" class="ruta">
   <h1>Akta dig för tjuven, den är farlig</h1>
-  <p>Spring runt i hela nöjesparken utan att bli tagen!</p>
+  <p>Spring runt i hela nöjesparken och vattenlandet utan att bli tagen!</p>
   <button id="aka" class="stor" type="button">Spela</button>
   <p class="ide">En idé av Charlie</p>
 </div>
