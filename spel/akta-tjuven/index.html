@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<script src="../../delat/rost.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Akta dig för tjuven, den är farlig</title>
+<script type="importmap">
+  { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" } }
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="../../delat/stil.css">
+<style>
+:root{--blad:#fff6e3;--text:#33204a;--rod:#e8364f;--gul:#ffc928;--bla:#1f7fd1}
+body{font-family:"Fredoka",system-ui,"Segoe UI",sans-serif;color:var(--text);-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;touch-action:manipulation}
+button:focus-visible{outline:4px solid var(--bla);outline-offset:3px}
+.dold{display:none!important}
+
+/* Under spelet */
+#mal{position:fixed;z-index:5;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 10px);display:flex;gap:7px;pointer-events:none}
+.malikon{width:50px;height:50px;border-radius:14px;border:3px solid var(--text);background:var(--blad);padding:4px;position:relative}
+.malikon svg{display:block;width:100%;height:100%}
+#mal .klar{background:#8fdc7a}
+#mal .klar::after{content:"";position:absolute;right:-7px;bottom:-5px;width:22px;height:22px;border-radius:50%;border:3px solid var(--text);background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M4 10l4 5 8-10' fill='none' stroke='%23259b3d' stroke-width='4'/%3E%3C/svg%3E")}
+.kant{position:fixed;z-index:4;left:0;top:0;width:46px;height:46px;margin:-23px 0 0 -23px;pointer-events:none}
+.kant .malikon{width:46px;height:46px;border-radius:50%;background:var(--gul)}
+.kant.tjuv .malikon{background:var(--rod)}
+.kant i{position:absolute;left:50%;top:50%;width:0;height:0;margin:-9px;border:9px solid transparent;border-left-color:var(--text)}
+#ljudknapp{position:fixed;z-index:20;right:calc(env(safe-area-inset-right,0px) + 10px);top:calc(env(safe-area-inset-top,0px) + 10px);width:48px;height:48px;border-radius:50%;border:3px solid var(--text);background:var(--blad);padding:9px;cursor:pointer}
+#ljudknapp svg{display:block;width:100%;height:100%}
+#tryck{position:fixed;z-index:6;left:50%;bottom:calc(env(safe-area-inset-bottom,0px) + 26px);transform:translateX(-50%);min-width:210px;padding:16px 30px;border:5px solid var(--text);border-radius:26px;background:var(--gul);font-size:30px;font-weight:700;cursor:pointer;white-space:nowrap}
+#tryck.ner{transform:translateX(-50%) scale(.93)}
+#tryck{animation:visa .6s infinite alternate ease-in-out}
+@keyframes visa{to{transform:translateX(-50%) scale(1.07)}}
+#tona{position:fixed;inset:0;z-index:8;background:var(--text);opacity:0;pointer-events:none;transition:opacity .3s}
+#tona.pa{opacity:1}
+#ropa{position:fixed;z-index:6;left:0;right:0;top:36%;text-align:center;font-size:clamp(38px,10vw,72px);line-height:1;font-weight:700;color:#fff;-webkit-text-stroke:9px var(--text);paint-order:stroke fill;pointer-events:none;padding:0 14px}
+
+/* Meny och slut */
+.stor.bla{background:var(--bla);margin-top:10px}
+.ruta{position:fixed;z-index:10;background:var(--blad);border:5px solid var(--text);border-radius:26px;padding:18px 20px 20px;text-align:center;
+  left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom,0px) + 14px);width:min(420px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;touch-action:pan-y}
+.ruta h1,.ruta h2{margin:0;font-weight:700;line-height:1}
+.ruta h1{font-size:36px;color:var(--rod)}
+.ruta h2{font-size:36px}
+.ruta p{margin:8px 0 14px;font-size:19px;font-weight:500;line-height:1.3}
+.stor{width:100%;border:4px solid var(--text);border-radius:18px;background:var(--rod);color:#fff;font-size:30px;font-weight:700;padding:11px;cursor:pointer}
+.ide{margin:10px 0 0!important;font-size:16px!important}
+@media (max-aspect-ratio:1/1){.ruta{bottom:calc(env(safe-area-inset-bottom,0px) + 62px)}}
+@media (min-aspect-ratio:1/1){
+  .ruta{left:max(5vw,24px);transform:none;bottom:auto;top:50%;translate:0 -50%}
+}
+@media (max-height:430px){.ruta h1{font-size:32px}.ruta{padding:10px 16px}.stor{font-size:23px;padding:7px}.ide{display:none}}
+@media (prefers-reduced-motion:reduce){#tryck{animation:none}}
+</style>
+</head>
+<body>
+<div id="mal" class="dold" aria-hidden="true"></div>
+<div id="kanter" aria-hidden="true"></div>
+<div id="tona"></div>
+<button id="ljudknapp" type="button" aria-label="Ljud på eller av"></button>
+<div id="ropa" class="dold" aria-live="polite"></div>
+<button id="tryck" type="button" class="dold"></button>
+
+<div id="meny" class="ruta">
+  <h1>Akta dig för tjuven, den är farlig</h1>
+  <p>Spring runt i hela nöjesparken utan att bli tagen!</p>
+  <button id="aka" class="stor" type="button">Spela</button>
+  <p class="ide">En idé av Charlie</p>
+</div>
+
+<div id="slut" class="ruta dold">
+  <h2 id="slutRubrik"></h2>
+  <p id="slutText"></p>
+  <button id="slutKnapp" class="stor" type="button"></button>
+  <button id="slutIgen" class="stor bla" type="button">Sjunga igen</button>
+</div>
+
+<script type="module" src="spel.js"></script>
+<script src="../../delat/hem.js"></script>
+</body>
+</html>
