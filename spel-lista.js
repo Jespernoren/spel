@@ -20,6 +20,17 @@ window.SPEL = [
     ny: true,
   },
   {
+    mapp: "charlies-ritskola",
+    namn: "Charlies ritskola",
+    ikon: "✏️",
+    beskrivning: "Lär dig rita på riktigt papper, steg för steg som en legoinstruktion! Följ ritvägen från fisken till prinsessan på balen, samla stjärnor och vinn ramar till din egen vägg.",
+    typ: "Rita · Papper och penna · Mobil",
+    spelare: ["Charlie", "Alla"],
+    farg: ["#ff8fc0", "#ffd86b"],
+    status: "klar",
+    ny: true,
+  },
+  {
     mapp: "krangs-korvjakt",
     namn: "Krangs korvjakt",
     ikon: "🐶",
